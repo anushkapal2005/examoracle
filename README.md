@@ -2,44 +2,77 @@
 
 **🚀 Live demo: [examoracle-ai.streamlit.app](https://examoracle-ai.streamlit.app)** (the first load can take about a minute while the app wakes up)
 
-**A RAG-based exam assistant that answers questions from *your own* notes, cites the page it used, and tells you how often each topic appeared in past university papers.**
+**An exam assistant that answers questions from *your own* notes, cites the page it used, tells you how often each topic appeared in past university papers, and lets students ask, answer and discuss questions together. Runs fully offline: no API key, no paid service.**
 
 Students study from scattered notes and guess which topics matter. ExamOracle reads your notes and your university's previous question papers, then:
 
-- answers an exam question **only from your notes**, in the format the marks call for (2 / 5 / 10 marks), with page citations;
-- says **"Not in your notes"** instead of guessing when your notes don't cover a topic;
-- shows **how often the question was asked** in past papers (for example *"Asked in 2020, 2022, 2024 – HIGH priority"*);
-- ranks the **most-asked topics** across all papers;
-- reads **scanned PDFs and phone photos** of papers and notes with OCR.
+- answers an exam question **only from your notes**, sized to the marks (2 / 5 / 10 / 15), with a `[file p.N]` citation on every line;
+- says **"Not in your notes"** instead of guessing when the notes don't cover a topic, and names the words the notes never mention;
+- shows **how often the question was asked** in past papers (for example *"Asked in 2020, 2022, 2024 - HIGH priority"*) and ranks the **most-asked topics**;
+- reads **scanned PDFs and phone photos** of papers and notes with OCR;
+- has a **community**: post a question (typed, photographed, or every question of an uploaded paper at once), answer in Markdown, comment, vote, accept the answer that helped, earn reputation. ExamOracle adds its own answer from the notes to each question.
 
 ## How it works
 
 ```
-Notes PDFs ──► text (OCR if scanned) ──► chunk (150 words, 30 overlap) ──► embed (MiniLM) ──► ChromaDB "notes"
-Past papers ─► text (OCR if scanned) ─► extract questions & sub-parts ──► embed ──► ChromaDB "questions"
+Notes ──► text (OCR if scanned) ──► headings + sentences ──► keyword index (BM25) + meaning index (MiniLM)
+Papers ─► text (OCR if scanned) ──► questions & sub-parts ──► embeddings + topic clusters
 
-Question ─► strip "- 10 marks" ─► retrieve top chunks ─► distance > 0.80? ─► "Not in your notes"
-                                       │
-                                       ├─► drop weak chunks ─► prompt with rules + passages
-                                       │                         └─► Claude writes an exam answer with [file p.N] citations
-                                       └─► match past questions ─► expand through topic clusters ─► priority
+Question ─► strip "- 10 marks" ─► 40 candidate sentences (keyword + meaning search, fused)
+              ─► rerank with a cross-encoder (sentence and clause level; each item of "1NF, 2NF and 3NF" too)
+              ─► guard: low score / words the notes never mention? ─► "Not in your notes"
+              ─► pick sentences for the marks, drop near-duplicates, keep "It..." sentences with their antecedent
+              ─► Definition / Key points (by the notes' headings) / Example, each line cited
 ```
 
 | Part | Technique |
 |---|---|
 | Reading | pypdf for typed PDFs; RapidOCR on pages with no text layer (scans, photos) |
-| Retrieval | Sentence embeddings (`all-MiniLM-L6-v2`) + cosine search in ChromaDB |
-| Hallucination control | Distance threshold, answer-only-from-context prompt, page citations |
-| Generation | Claude API, answer length adapted to the marks |
+| Retrieval | BM25 + sentence embeddings (`all-MiniLM-L6-v2`), reciprocal rank fusion, acronym expansion found in the notes (`1NF` -> *First Normal Form*) |
+| Answering | Extractive: a local cross-encoder (`ms-marco-MiniLM-L6-v2`) picks the sentences; nothing is generated, so nothing is invented |
+| Hallucination control | Reranker score guard + keyword evidence + "mostly unknown words" check; every line cited |
 | Past-paper matching | Nearest-neighbour search **plus** greedy clustering of questions into topics |
+| Community | SQLite (`community.db`), salted PBKDF2 password hashes, votes, comments, accepted answers, reputation |
 | App | Streamlit |
+
+## Accuracy
+
+`python evaluate.py` scores the engine on the sample notes. An answer counts as correct when it is given and contains every required fact; an off-syllabus question counts as correct when it is refused. Many off-syllabus questions are deliberately close to the syllabus (deadlocks, B-trees, denormalization, 4NF, weak entities...).
+
+| Set | Questions | Accuracy |
+|---|---|---|
+| Tuning set (used while building) | 40 answerable + 20 off-syllabus | 100% (60/60) |
+| Held-out set (written before tuning) | 25 + 15 | 97.5% (39/40) |
+| Fresh set (not seen before the final engine) | 14 + 8 | 95.5% (21/22) |
+| **Deep Learning set** (`eval_deep_learning.json`, written before the engine ever saw these notes; nothing tuned on it) | 58 + 22 | **87.5% (70/80)**: 84.5% answered, 95.5% refused |
+
+The DBMS sets run on the DBMS sample notes (`python make_sample_pdf.py --dbms`, then `python evaluate.py --dbms`). The Deep Learning set runs on the default sample notes (`python evaluate.py`).
+
+About 1 second per question on a laptop CPU. The two misses: *"What is the purpose of HAVING clause?"* is refused because the notes only say "HAVING filters groups" at the end of a long sentence, and *"Explain anomalies in database design"* is refused although the notes mention anomalies. Both are cases where the small reranker is too cautious; neither produces a wrong answer.
+
+**Deep Learning misses.** Nine answers were incomplete: they included a sentence about a neighbouring topic on the same page and left out a required fact (e.g. "What is a perceptron?" missed "weighted sum"; the Siamese answer opened with transfer learning). "AlexNet and GoogLeNet" was refused although the notes cover it. One off-syllabus question got a wrong answer: "Explain normalization in DBMS" was answered from the *batch normalization* line. The sample Deep Learning notes put many topics under one heading per unit, which makes topic boundaries hard to see; notes with a heading per topic should do better (not yet measured).
+
+**What the number means and doesn't:** these sets are small and written for the sample notes. On your own notes, accuracy depends mostly on the notes. If the notes state the answer clearly, it is found. If they don't, ExamOracle refuses rather than inventing one. Answers are quoted from the notes, so they read as notes rather than as an essay. Measure it on your material by writing a JSON file of questions (format in `evaluate.py`) and running `python evaluate.py my_questions.json`.
 
 ## Problems found and fixed
 
-- **Rewordings that embeddings missed.** Searching "ACID properties" did not match the 2024 question *"Explain atomicity, consistency, isolation and durability"*: the small embedding model doesn't know the expansion of the acronym, and its distance (0.66) was worse than an unrelated question (0.64), so no threshold could fix it. **Fix:** find direct matches first, then expand to every question in the same topic cluster. Normalization, ACID and keys questions now correctly show 3 of 5 years.
-- **Marks text hurt retrieval.** "- 10 marks" was searched as if it were part of the topic. It is now stripped before searching and used only to set answer length.
-- **OCR dropped whole lines.** The first OCR library tried (`rapidocr_onnxruntime` 1.2) detected every line but returned nothing for some of the longest ones, and which lines it lost changed with image size. Switching to the current `rapidocr` 3.x fixed it. On scanned and photographed copies of the 5 sample papers, all 25 extracted questions are identical to the typed versions, and 99–100% of the words on each page of the sample notes are recovered.
-- **Irrelevant chunks in the prompt.** Chunks above the distance threshold are dropped before generation, so they don't distract the model or cost tokens.
+Earlier versions:
+
+- **Rewordings that embeddings missed.** Searching "ACID properties" did not match the 2024 question *"Explain atomicity, consistency, isolation and durability"*. **Fix:** find direct matches first, then expand to every question in the same topic cluster.
+- **Marks text hurt retrieval.** "- 10 marks" is stripped before searching and used only to set answer length.
+- **OCR dropped whole lines** with `rapidocr_onnxruntime` 1.2; switching to `rapidocr` 3.x fixed it.
+
+This version:
+
+- **Answers needed a paid API key.** Without an Anthropic key the app only showed raw passages. Answers are now built locally from the notes by an extractive engine (above), with no key, cost or network.
+- **First page load took minutes.** Streamlit's source-file watcher walked every imported module, which made `transformers` import hundreds of model files. `.streamlit/config.toml` now turns the watcher off.
+- **chromadb failed to install/import** on Windows with Python 3.14 (a gRPC DLL error) and was heavy for a few hundred sentences. Replaced with a small numpy index saved in `vectordb/`, rebuilt automatically when files change.
+- **Stale index for other users.** The past-paper index was cached per browser session, so other visitors kept old data after a rebuild. Both indexes are now cached by a fingerprint of the files.
+- **Uploading your notes mixed them with the sample notes**, with no way to remove files, and the samples came back after a restart. Files can now be removed, and samples are created only on the very first launch.
+- **Papers without a year in the file name were skipped silently** (a message only in the server console). The app now warns and lets you type the year.
+- **Question extraction only understood `Q1.`.** It now also reads `1.`, `1)`, `Question 4`, `Q1.(a)` with OCR-dropped spaces, `a)` / `ii)` sub-parts, `[5]` / `(10 marks)` suffixes, trailing `OR`, and "Write short notes on: i) ... ii) ..." lead-ins.
+- **`sys.exit()` inside the web app** when a folder had no readable text. It now shows a warning instead.
+- **Crash risks:** `hits[0]` on an empty index, `n_results` larger than the collection.
 
 ## Run it
 
@@ -48,41 +81,54 @@ Requires Python 3.10+.
 ```bash
 pip install -r requirements.txt
 
-# sample data (invented DBMS notes + 5 sample papers)
-python make_sample_pdf.py
+# sample data (Deep Learning notes + 5 invented DBMS sample papers)
+python make_sample_pdf.py            # add --dbms for the DBMS sample notes
 python make_sample_papers.py
 
 # web app
 streamlit run app.py
 ```
 
-For AI-written answers, paste an Anthropic API key in the app's sidebar, or set `ANTHROPIC_API_KEY`. Without a key the app still shows past-paper priority and the source passages.
+No API key is needed. The first run downloads two small models (~170 MB) from Hugging Face; after that everything works offline.
 
 Command-line versions of each stage:
 
 ```bash
-python step1.py "What is 3NF?"                     # retrieval only
-python step2.py "Explain normalization - 10 marks" # full RAG answer (--dry-run shows the prompt)
+python step1.py "What is dropout?"                 # best matching sentences
+python step2.py "Explain denoising autoencoder - 10 marks" # full answer + past-paper priority
 python step3.py                                    # most-asked topics report
 python step3.py "Explain ACID properties"          # how often was this asked?
+python evaluate.py                                 # accuracy on the Deep Learning set (--dbms: DBMS sets)
 ```
 
-Use your own material by putting notes in `docs/` and papers in `papers/` with the year in the file name (e.g. `dbms_2021.pdf` or `dbms_2021.jpg`). PDFs, PNG and JPG are accepted; scanned pages are read with OCR, which takes a few seconds per page. Both folders are git-ignored.
+Use your own material by uploading it in the sidebar (log in first), or by putting notes in `docs/` and papers in `papers/` with the year in the file name (e.g. `dbms_2021.pdf` or `dbms_2021.jpg`). PDFs, PNG and JPG are accepted; scanned pages are read with OCR, which takes a few seconds per page. Both folders are git-ignored.
+
+### Community data
+
+Accounts, questions, answers, votes and comments are stored in `community.db` (SQLite) and attachments in `community_uploads/`, both git-ignored. Set `EXAMORACLE_DB` to keep the database elsewhere. **On Streamlit Community Cloud the disk is wiped on every restart**, so a public deployment loses its community posts unless it uses persistent storage (a mounted volume, or a hosted database).
+
+### Options
+
+- `EXAMORACLE_RERANKER`: a different cross-encoder, e.g. `cross-encoder/ms-marco-MiniLM-L12-v2`. In testing it was 60% slower and no more accurate, so the default stays L6.
 
 ## Limitations and next steps
 
-- Tested so far on **sample** notes and **invented** sample papers; real university papers may need changes to question extraction.
+- Accuracy was measured on **sample** notes and **invented** sample papers. Run `evaluate.py` with questions about your own notes before relying on it.
+- Answers are **quoted sentences**, not rewritten prose. That is what makes them reliable, but they read like notes. They can only be as complete as the notes are.
 - Topic grouping is approximate (e.g. "3NF and BCNF" was not grouped with other normalization questions).
-- OCR has been tested on simulated scans (tilted, blurred, noisy copies of the sample papers), not yet on real phone photos; handwriting is not supported.
-- Next: hybrid keyword + vector search, reranking, and an evaluation set of real exam questions.
+- Handwriting is not supported by the OCR.
+- Community accounts are simple username + password, with no email recovery or moderation tools. Anyone signed in can add shared notes and papers. Only the uploader can remove a single file (anyone signed in can remove the bundled samples), but anyone signed in can use **Clear uploaded files** to reset everything to the samples (files are moved to `_cleared/`, not deleted).
+- Login lasts for the browser session (a page refresh logs you out).
 
 ## Project files
 
 | File | Purpose |
 |---|---|
-| `step1.py` | Load, chunk, embed and store notes; retrieval |
-| `step2.py` | Guard, prompt building and answer generation |
+| `step1.py` | Read notes, split into sentences, keyword + meaning index, retrieval |
+| `step2.py` | Reranking, guard, sentence selection and answer formatting (no API) |
 | `pdf_text.py` | Text extraction; OCR for scanned pages and photos |
 | `step3.py` | Past-paper question extraction, matching and topic ranking |
+| `community.py` | Accounts, questions, answers, comments, votes, reputation (SQLite) |
+| `evaluate.py`, `eval_deep_learning.json` | Accuracy check on fixed question sets, or your own JSON file |
 | `app.py` | Streamlit web app |
-| `make_sample_pdf.py`, `make_sample_papers.py` | Generate sample data |
+| `make_sample_pdf.py`, `make_sample_papers.py` | Generate sample data (Deep Learning notes by default, `--dbms` for DBMS notes; DBMS papers) |
