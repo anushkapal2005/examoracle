@@ -1,0 +1,5 @@
+[server]
+# Streamlit's source watcher walks every imported module, which makes `transformers`
+# import hundreds of model files it never uses: the first page load took minutes.
+# Turning it off means edits to the .py files need a server restart to show up.
+fileWatcherType = "none"

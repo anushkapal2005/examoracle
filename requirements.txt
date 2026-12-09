@@ -6,10 +6,9 @@ pypdf
 pypdfium2        # renders scanned PDF pages to images for OCR
 rapidocr         # OCR for scanned papers and photos (CPU, no system install)
 onnxruntime
-sentence-transformers
-chromadb
-anthropic
-streamlit
+sentence-transformers   # local embedding model + local reranker (no API key)
+streamlit>=1.45
 pandas
 numpy
+pillow
 fpdf2
