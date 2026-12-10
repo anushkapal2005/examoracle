@@ -46,12 +46,15 @@ Question ─► strip "- 10 marks" ─► 40 candidate sentences (keyword + mean
 | Fresh set (not seen before the final engine) | 14 + 8 | 95.5% (21/22) |
 | **Deep Learning set 1** (`eval_deep_learning.json`, written before the engine saw these notes) | 58 + 22 | **97.5% (78/80)** (87.5% before the notes had a heading per topic) |
 | **Deep Learning set 2** (`eval_deep_learning_2.json`, written before the headings were added; the cleanest Deep Learning number) | 44 + 15 | **88.1% (52/59)** (89.8% before the headings) |
+| **Real exam papers** (`eval_real_papers.json`: every question from 4 scanned Deep Learning papers, 2022-2025, in the papers' own wording; labelled before the run, run once) | 60 + 3 | **77.8% (49/63)** |
 
 The DBMS sets run on the DBMS sample notes (`python make_sample_pdf.py --dbms`, then `python evaluate.py --dbms`). The Deep Learning sets run on the default sample notes (`python evaluate.py` for set 1, `python evaluate.py eval_deep_learning_2.json` for set 2).
 
 About 1 second per question on a laptop CPU. The two misses: *"What is the purpose of HAVING clause?"* is refused because the notes only say "HAVING filters groups" at the end of a long sentence, and *"Explain anomalies in database design"* is refused although the notes mention anomalies. Both are cases where the small reranker is too cautious; neither produces a wrong answer.
 
 **Deep Learning: what the headings did.** The first run (87.5% on set 1) showed answers mixing in sentences from neighbouring topics, because the sample notes had one heading per unit with five to eight topics under it. The notes were given a heading per topic, with the text left word for word the same. Set 1 rose to 97.5%, but set 1 is where the problem was spotted, so it flatters the change. Set 2 was written before the change and measured on both versions: 89.8% before, 88.1% after, so on fresh questions the headings made no real difference. Its misses are mostly 2-mark answers that quote a true sentence but not the one asked for ("Give applications of RNNs" did not mention speech), and one off-syllabus question, "Explain gradient boosting", was answered from the gradient descent section instead of being refused. Across both sets: 93.5% (130/139).
+
+**Real exam papers.** The hardest and most honest test. 5 of the 14 misses were wrong refusals of covered topics, caused by exam verbs such as "Elaborate", "Justify" and "Illustrate" ("Elaborate the importance of ReLu activation function" was refused). Most of the rest left out one required point, and "Discuss about the software libraries for deep learning" was answered when it should have been refused. No miss invented a fact.
 
 **What the number means and doesn't:** these sets are small and written for the sample notes. On your own notes, accuracy depends mostly on the notes. If the notes state the answer clearly, it is found. If they don't, ExamOracle refuses rather than inventing one. Answers are quoted from the notes, so they read as notes rather than as an essay. Measure it on your material by writing a JSON file of questions (format in `evaluate.py`) and running `python evaluate.py my_questions.json`.
 
