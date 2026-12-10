@@ -223,16 +223,98 @@ locking (2PL).""",
 }
 
 
+# A heading for each topic inside a unit, like real class notes, so ExamOracle can tell where one
+# topic ends and the next begins. Each heading is placed before the sentence its phrase starts;
+# the text of the notes is not changed.
+SECTIONS = {
+    "Unit 1: Introduction, Perceptron and MLP": [
+        ("What is Deep Learning", "Deep learning is a branch"),
+        ("Deep Learning vs Rule-Based Systems", "In a rule-based system"),
+        ("Perceptron", "A perceptron is the simplest"),
+        ("Limitation of the Perceptron: the XOR Problem", "Limitation (XOR problem):"),
+        ("Multilayer Perceptron (MLP)", "A multilayer perceptron (MLP) solves this."),
+    ],
+    "Unit 2: Training - Loss, Backpropagation and Optimizers": [
+        ("Loss Functions", "A loss function measures"),
+        ("Gradient Descent", "Gradient descent minimises"),
+        ("Backpropagation", "Backpropagation computes these"),
+        ("Optimizers: Momentum, Adagrad, RMSprop and Adam", "Optimizers improve on plain SGD."),
+        ("Hyperparameters", "Hyperparameters are settings"),
+        ("Weight Initialization", "Weight initialization matters:"),
+    ],
+    "Unit 3: Activation Functions": [
+        ("Why Activation Functions are Needed", "An activation function adds"),
+        ("Sigmoid", "Sigmoid: f(x)"),
+        ("Tanh", "Tanh: range"),
+        ("ReLU and Leaky ReLU", "ReLU (Rectified Linear Unit):"),
+        ("Softmax", "Softmax: turns"),
+    ],
+    "Unit 4: Overfitting, Underfitting and Regularization": [
+        ("Overfitting and Underfitting", "Underfitting happens when"),
+        ("Training, Validation and Test Sets", "Data is split into"),
+        ("L1 and L2 Regularization", "Regularization techniques reduce overfitting:"),
+        ("Dropout and Early Stopping", "Dropout randomly switches"),
+        ("Other Ways to Reduce Overfitting", "Other methods: data augmentation"),
+    ],
+    "Unit 5: Convolutional Neural Networks (CNN)": [
+        ("Convolution", "A CNN is designed"),
+        ("Stride and Padding", "Stride is how many"),
+        ("Pooling", "A pooling layer reduces"),
+        ("CNN for Image Classification", "A typical CNN for image classification:"),
+        ("CNN Architectures: LeNet-5, AlexNet, VGG-16, GoogLeNet, ResNet", "Famous architectures:"),
+        ("3D CNN", "A 3D CNN uses"),
+    ],
+    "Unit 6: Recurrent Neural Networks (RNN), LSTM and GRU": [
+        ("Recurrent Neural Networks", "A recurrent neural network processes"),
+        ("Difficulties in Training RNNs", "Difficulties in training RNNs:"),
+        ("LSTM", "LSTM (Long Short-Term Memory)"),
+        ("GRU", "GRU (Gated Recurrent Unit)"),
+        ("Bidirectional LSTM", "A bidirectional LSTM"),
+    ],
+    "Unit 7: Autoencoders": [
+        ("Autoencoder Architecture", "An autoencoder is a neural network"),
+        ("Hyperparameters of an Autoencoder", "Important hyperparameters are"),
+        ("Undercomplete and Regularized Autoencoders", "An undercomplete autoencoder"),
+        ("Denoising and Stochastic Autoencoders", "A denoising autoencoder is given"),
+        ("Variational Autoencoder (VAE)", "A variational autoencoder (VAE)"),
+        ("Applications of Autoencoders", "Applications of autoencoders:"),
+    ],
+    "Unit 8: Transfer Learning, Siamese Networks and GANs": [
+        ("Transfer Learning", "Transfer learning reuses"),
+        ("Siamese Networks and Triplet Loss", "A Siamese network has"),
+        ("Generative Adversarial Networks (GAN)", "A Generative Adversarial Network (GAN)"),
+        ("Graph Convolutional Networks (GCN)", "A Graph Convolutional Network (GCN)"),
+    ],
+}
+
+
+def sections(title, body):
+    """Split a unit's text into (heading, text) parts at the phrases in SECTIONS."""
+    text = " ".join(body.split())
+    marks = SECTIONS.get(title)
+    if not marks:
+        return [("", text)]
+    starts = [text.index(phrase) for _, phrase in marks]
+    assert starts[0] == 0 and starts == sorted(starts), title
+    ends = starts[1:] + [len(text)]
+    return [(head, text[s:e].strip()) for (head, _), s, e in zip(marks, starts, ends)]
+
+
 def write(pages, name):
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
     for title, body in pages.items():
         pdf.add_page()
         pdf.set_font("Helvetica", "B", 16)
-        pdf.multi_cell(0, 10, title)
+        pdf.multi_cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
-        pdf.set_font("Helvetica", size=11)
-        pdf.multi_cell(0, 6, " ".join(body.split()))
+        for head, text in sections(title, body):
+            if head:
+                pdf.set_font("Helvetica", "B", 12)
+                pdf.multi_cell(0, 7, head, new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", size=11)
+            pdf.multi_cell(0, 6, text, new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(2)
     out = Path(__file__).parent / "docs" / name
     out.parent.mkdir(exist_ok=True)
     pdf.output(str(out))
