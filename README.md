@@ -65,7 +65,7 @@ Earlier versions:
 
 This version:
 
-- **Answers needed a paid API key.** Without an Anthropic key the app only showed raw passages. Answers are now built locally from the notes by an extractive engine (above), with no key, cost or network.
+- **Answers needed a paid API key.** Without a paid AI API key the app only showed raw passages. Answers are now built locally from the notes by an extractive engine (above), with no key, cost or network.
 - **First page load took minutes.** Streamlit's source-file watcher walked every imported module, which made `transformers` import hundreds of model files. `.streamlit/config.toml` now turns the watcher off.
 - **chromadb failed to install/import** on Windows with Python 3.14 (a gRPC DLL error) and was heavy for a few hundred sentences. Replaced with a small numpy index saved in `vectordb/`, rebuilt automatically when files change.
 - **Stale index for other users.** The past-paper index was cached per browser session, so other visitors kept old data after a rebuild. Both indexes are now cached by a fingerprint of the files.
